@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>加班費計算</title>
+<meta name="claude:search" content="記錄每天加班時數並自動算出加班費的工具，依台灣勞基法平日、休息日、國定假日與例假日的加班倍率計算。輸入上下班時間與休息時間，即時看到本月加班費總額、各倍率金額分布與每月 46 小時上限進度。版面像一張打卡時卡，也可稱為加班工時紀錄、overtime pay calculator。">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="加班費計算">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#13161c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday money tool, calm and exact
+   IDEA a punch-clock time card: stamped rows, red stamp for the total
+   PICTURE the month's pay drawn huge, with a bar split by overtime multiplier and a 46h cap meter
+   COLOUR white ground, ink #13161c, stamp red #d7263d, ink blue #1f4fbf, amber tier #e8a317
+   TYPE Barlow Condensed for figures + Noto Sans TC for text
+   LAYOUT laptop: form left, result right, time card below; phone: title, result, form, card */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111318);--ink:light-dark(#13161c,#eceef2);--mut:light-dark(#5d6470,#9aa1ad);--line:light-dark(#e3e5ea,#2a2e37);--panel:light-dark(#f5f6f8,#1a1d24);--red:light-dark(#d7263d,#ff5a6e);--blue:light-dark(#1f4fbf,#7aa2ff);--amb:light-dark(#e8a317,#f2bd4b);--grn:light-dark(#2f8f5b,#5fcf8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px) 56px}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:900}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 24px;margin-bottom:22px}
+.mnav{display:flex;align-items:center;gap:6px}
+.mnav b{font:700 24px "Barlow Condensed",sans-serif;min-width:6.5em;text-align:center;white-space:nowrap}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px;padding:0 16px}
+button:hover{border-color:var(--mut)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 45%,transparent);outline-offset:2px}
+.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.pri:hover{opacity:.88}
+.ico{width:44px;padding:0;font-size:20px}
+.top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px;align-items:stretch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card h2{font-size:18px;margin:0 0 14px}
+label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
+input,select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.row3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.types button{text-align:left;padding:8px 12px;line-height:1.3}
+.types button small{display:block;color:var(--mut);font-size:13px}
+.types button[aria-pressed=true]{border:2px solid var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--bg))}
+.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;margin:4px 0 14px;min-height:44px}
+.chk input{width:22px;min-height:22px;height:22px;accent-color:var(--blue)}
+.prev{font-size:15px;color:var(--mut);margin:0 0 12px;min-height:1.5em}
+.prev b{color:var(--ink)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts .pri{flex:1}
+.res{background:var(--bg);border:2px solid var(--ink);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:18px;position:relative;overflow:hidden}
+.stamp{position:absolute;right:18px;top:18px;border:3px solid var(--red);color:var(--red);font:700 15px "Noto Sans TC";padding:2px 10px;border-radius:6px;transform:rotate(-6deg);opacity:.9}
+.big{font:700 clamp(56px,9vw,104px)/.9 "Barlow Condensed",sans-serif;color:var(--red);letter-spacing:-.01em;white-space:nowrap}
+.big small{font-size:.38em;color:var(--ink);margin-right:6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:10px}
+.kpis div{border-top:1px solid var(--line);padding-top:8px}
+.kpis b{display:block;font:700 28px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.kpis span{font-size:13px;color:var(--mut)}
+.stackbar{display:flex;height:34px;border-radius:8px;overflow:hidden;background:var(--panel)}
+.stackbar i{display:block;height:100%;transition:width .4s}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.meter{height:12px;border-radius:6px;background:var(--panel);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;background:var(--blue);border-radius:6px}
+.meter.over i{background:var(--red)}
+.mlab{display:flex;justify-content:space-between;font-size:14px;color:var(--mut)}
+.mlab b{color:var(--ink)}
+.days{display:flex;align-items:end;gap:2px;height:70px}
+.days i{flex:1;background:var(--blue);border-radius:2px 2px 0 0;min-height:2px;opacity:.85}
+.days i.z{background:var(--line);opacity:1}
+.days i.w{background:var(--amb)}
+.days i.h{background:var(--red)}
+.sec{margin-top:28px}
+.sech{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.sech h2{margin:0;font-size:22px}
+.note{font-size:14px;color:var(--mut);margin:0}
+.banner{background:color-mix(in srgb,var(--amb) 16%,var(--bg));border:1px solid color-mix(in srgb,var(--amb) 50%,var(--bg));border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:10px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-size:13px;color:var(--mut);font-weight:500;text-align:left;border-bottom:2px solid var(--ink);padding:8px 6px}
+td{border-bottom:1px dashed var(--line);padding:10px 6px;vertical-align:middle}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.t{font:600 19px "Barlow Condensed",sans-serif;white-space:nowrap}
+.pay{font:700 20px "Barlow Condensed",sans-serif;color:var(--red)}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:999px;white-space:nowrap;border:1px solid currentColor}
+.tg-w{color:var(--blue)}.tg-r{color:var(--amb)}.tg-h{color:var(--red)}.tg-c{color:var(--grn)}
+.rowacts{display:flex;gap:4px;justify-content:flex-end}
+.rowacts button{min-height:36px;padding:0 10px;font-size:14px}
+.empty{text-align:center;color:var(--mut);padding:28px 0}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.rules table td,.rules table th{font-size:14px}
+.gate{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px 16px;overflow-y:auto}
+.gate[hidden]{display:none}
+.gate form{width:100%;max-width:420px}
+.gate h2{font-size:clamp(28px,6vw,36px);line-height:1.1;margin:0 0 8px;font-weight:900}
+.gate .fld{margin-bottom:14px}
+.gate .err{color:var(--red);font-size:14px;min-height:1.4em;margin:0 0 8px}
+.rules2{margin-top:28px}
+.rules2 h2{font-size:22px;margin:0 0 4px}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:14px}
+.rgrid .card h3{font-size:17px;margin:0 0 8px}
+.rgrid ol,.rgrid ul{margin:0;padding-left:1.3em}
+.rgrid li{margin-bottom:6px}
+.rgrid li:last-child{margin-bottom:0}
+.warn{border-color:color-mix(in srgb,var(--red) 45%,var(--line))}
+.presets{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-4px 0 12px}
+.presets button{min-height:36px;padding:0 12px;font-size:14px;white-space:nowrap}
+.credit{font-size:13px;color:var(--mut);text-align:center;margin:28px 0 0}
+.who{font-size:13px;color:var(--mut)}
+.who button{min-height:32px;padding:0 10px;font-size:13px;margin-left:6px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 12px 10px 18px;border-radius:12px;display:none;align-items:center;gap:12px;z-index:9;max-width:calc(100% - 32px)}
+.toast.on{display:flex}
+.toast button{background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 40%,transparent);min-height:36px}
+.sync{font-size:13px;color:var(--mut)}
+@media(max-width:860px){.top,.cols{grid-template-columns:minmax(0,1fr)}.res{order:-1}}
+@media(max-width:600px){.row3{grid-template-columns:repeat(2,minmax(0,1fr))}.row3>div:last-child{grid-column:1/-1}.stamp{display:none}
+.stack thead{display:none}.stack tr{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:10px 0;border-bottom:1px dashed var(--line)}.stack td{border:0;padding:2px 0}.stack td.n{text-align:right}.stack td.nt{grid-column:1/-1;color:var(--mut);font-size:14px}.stack td.nt:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.stackbar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>加班費計算</h1>
+    <p class="note">依台灣勞基法第 24、39 條倍率自動計算 · <span class="sync" id="sync">資料存在這台裝置的瀏覽器</span></p>
+    <p class="who" id="who" hidden>使用者：<span id="whoT"></span><button type="button" id="logout">切換使用者</button></p>
+  </div>
+  <div class="mnav">
+    <button class="ico" id="mPrev" aria-label="上個月">‹</button>
+    <b id="mLab"></b>
+    <button class="ico" id="mNext" aria-label="下個月">›</button>
+  </div>
+</header>
+
+<div class="top">
+  <form class="card" id="f" autocomplete="off">
+    <h2 id="fTitle">新增加班</h2>
+    <div class="row">
+      <div><label for="fDate">日期</label><input type="date" id="fDate" required></div>
+      <div><label for="fBreak">休息（分鐘）</label><input type="number" id="fBreak" min="0" step="5" value="0" inputmode="numeric"></div>
+    </div>
+    <div class="row">
+      <div><label for="fStart">加班開始</label><input type="time" id="fStart" value="15:40" required></div>
+      <div><label for="fEnd">加班結束</label><input type="time" id="fEnd" value="18:40" required></div>
+    </div>
+    <div class="presets" id="presets"><span class="note">快速帶入：</span><button type="button" data-p="15:40-18:40-0">早班 15:40–18:40</button><button type="button" data-p="17:00--0">直加 17:00 起</button></div>
+    <label>日別</label>
+    <div class="types" id="types"></div>
+    <div><label for="fNote">備註</label><input id="fNote" maxlength="80" placeholder="例如：月結報表"></div>
+    <label class="chk"><input type="checkbox" id="fComp"> 換成補休（不計加班費，只記時數）</label>
+    <p class="prev" id="prev"></p>
+    <div class="acts">
+      <button class="pri" type="submit" id="fSave">記錄這筆加班</button>
+      <button type="button" id="fCancel" hidden>取消編輯</button>
+    </div>
+  </form>
+
+  <section class="res" aria-live="polite">
+    <span class="stamp" id="stamp">本月</span>
+    <div class="banner" id="noPay" hidden style="margin:0">還沒填寫薪資，加班費會顯示 0。<button type="button" id="goPay" style="min-height:36px;margin-left:6px">前往填寫薪資</button></div>
+    <div>
+      <div class="note">本月加班費</div>
+      <div class="big"><small>NT$</small><span id="tPay">0</span></div>
+    </div>
+    <div class="kpis">
+      <div><b id="kH">0</b><span>加班時數</span></div>
+      <div><b id="kN">0</b><span>加班天數</span></div>
+      <div><b id="kC">0</b><span>補休時數</span></div>
+      <div><b id="kR">0</b><span>時薪基準</span></div>
+    </div>
+    <div>
+      <div class="note" style="margin-bottom:6px">金額組成（依倍率）</div>
+      <div class="stackbar" id="bar"></div>
+      <div class="legend" id="leg"></div>
+    </div>
+    <div>
+      <div class="mlab"><span>每月加班上限（勞基法 32 條）</span><span><b id="capH">0</b> / <span id="capMax">46</span> 小時</span></div>
+      <div class="meter" id="meter"><i id="meterI" style="width:0"></i></div>
+    </div>
+    <div>
+      <div class="note" style="margin-bottom:6px">每日加班時數</div>
+      <div class="days" id="days" aria-hidden="true"></div>
+    </div>
+  </section>
+</div>
+
+<section class="sec">
+  <div class="sech">
+    <h2>加班時卡</h2>
+    <div class="acts" id="dlActs">
+      <button type="button" id="dlMonth" hidden>下載 Excel（本月）</button>
+      <button type="button" id="dlAll" hidden>下載 Excel（全部）</button>
+      <button type="button" id="copy">複製本月 CSV</button>
+    </div>
+  </div>
+  <div class="banner" id="sampleBn" hidden>目前顯示的是範例資料，記錄第一筆加班後會自動清除。</div>
+  <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>日期</th><th>時段</th><th>日別</th><th class="n">時數</th><th class="n">加班費</th><th>備註</th><th></th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="rules2" id="rules">
+  <h2>使用說明</h2>
+  <p class="note">管理者：Ya-Hui.Fan。有任何問題請直接聯絡管理者。</p>
+  <div class="rgrid">
+    <div class="card">
+      <h3>申請與審核</h3>
+      <ol>
+        <li>第一次使用請填姓名與 email 送出申請，管理者通過後才能使用。</li>
+        <li>email 只用來辨識你是誰，Gmail、Yahoo、公司信箱等任何 email 都可以，不需要 Google 帳號，也不會寄信給你。請記住你填的 email，換手機時要用同一個。</li>
+        <li>通過後回到網址按「重新確認狀態」即可進入。之後在同一台裝置打開不用再申請。</li>
+        <li>換手機、換瀏覽器或清除瀏覽資料後，請用<b>同一個 email</b> 再送一次，會直接通過。</li>
+        <li>管理者可以隨時停止某個帳號的使用權。</li>
+      </ol>
+    </div>
+    <div class="card warn">
+      <h3>備份密碼（請務必記好）</h3>
+      <ol>
+        <li>通過審核後要設定一組備份密碼，加班紀錄與薪資會用它加密後自動備份。</li>
+        <li>管理者只看得到加密後的亂碼，<b>看不到你的紀錄，也不會保存你的密碼</b>。</li>
+        <li>換手機時，用同一個 email 申請後輸入備份密碼，紀錄就會還原。</li>
+        <li><b>忘記密碼沒有人能幫你找回或解開。</b>請自行聯絡管理者刪除你的舊備份，再重新設定密碼；舊的雲端備份會被清除，只保留你目前裝置上的紀錄。</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>手機使用建議</h3>
+      <ul>
+        <li>iPhone 請用 Safari 打開，按「分享 → 加入主畫面」，之後從主畫面圖示開啟，資料比較不會被系統清除。</li>
+        <li>從 LINE 裡直接點開可能無法下載檔案，請選「用瀏覽器開啟」。</li>
+        <li>第一次使用請先到「薪資設定」填自己的月薪或時薪。</li>
+        <li>可用「下載 Excel」匯出本月或全部紀錄。</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note" style="margin-top:12px">加班費依勞基法倍率估算，實際金額以公司規定與勞動部解釋為準。</p>
+</section>
+
+<section class="sec cols">
+  <div class="card">
+    <h2>薪資設定</h2>
+    <div class="row">
+      <div><label for="sMode">計薪方式</label><select id="sMode"><option value="m">月薪</option><option value="h">時薪</option></select></div>
+      <div><label for="sAmt" id="sAmtL">月薪（NT$）</label><input type="number" id="sAmt" min="0" step="100" inputmode="numeric" placeholder="例如 36000"></div>
+    </div>
+    <div class="row">
+      <div><label for="sCap">每月加班上限（小時）</label><select id="sCap"><option value="46">46（一般）</option><option value="54">54（經工會／勞資會議同意）</option></select></div>
+      <div><label for="sRound">金額進位</label><select id="sRound"><option value="r">每筆四捨五入到元</option><option value="c">每筆無條件進位到元</option></select></div>
+    </div>
+    <p class="note" id="rateNote"></p>
+    <details style="margin-top:14px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center">備份與還原（換手機或換瀏覽器時使用）</summary>
+      <p class="note">按「複製備份」後把文字存到記事本或傳給自己；在新裝置貼上後按「還原」。</p>
+      <div class="acts" style="margin:8px 0"><button type="button" id="bkCopy">複製備份</button><button type="button" id="bkLoad">還原</button></div>
+      <label for="bkTxt">貼上備份文字</label><textarea id="bkTxt" rows="3" style="width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"></textarea>
+    </details>
+  </div>
+  <div class="card rules">
+    <h2>計算規則</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>日別</th><th>時段</th><th class="n">倍率</th></tr></thead>
+      <tbody>
+        <tr><td>平日</td><td>前 2 小時</td><td class="n">1.34</td></tr>
+        <tr><td></td><td>第 3–4 小時</td><td class="n">1.67</td></tr>
+        <tr><td>休息日</td><td>前 2 小時</td><td class="n">1.34</td></tr>
+        <tr><td></td><td>第 3–8 小時</td><td class="n">1.67</td></tr>
+        <tr><td></td><td>第 9–12 小時</td><td class="n">2.67</td></tr>
+        <tr><td>國定假日／例假日</td><td>8 小時內</td><td class="n">加發 1 日工資</td></tr>
+        <tr><td></td><td>第 9–10 / 11–12 小時</td><td class="n">1.34 / 1.67</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note" style="margin-top:10px">月薪換算時薪為月薪 ÷ 240。休息日依實際時數計算（2018 年修法）。例假日僅限天災、事變等情形出勤，另須給補假。時薪制國定假日加發「工時 × 時薪」。本工具僅供估算，實際以公司規定與勞動部解釋為準。</p>
+  </div>
+</section>
+<p class="credit">加班費計算 · 由 Ya-Hui.Fan 製作</p>
+</div>
+<!-- Netlify Forms reads this hidden form at deploy time; sign-ins are posted to it -->
+<form name="usage-signup" data-netlify="true" netlify-honeypot="bot-field" hidden><input name="name"><input name="email"><input name="device"><input name="bot-field"></form>
+<div class="gate" id="gate" hidden>
+  <form id="gf" novalidate>
+    <h2>加班費計算</h2>
+    <p class="note" style="margin-bottom:20px"><span id="gIntro">第一次使用請先登入。</span>你的姓名與 email 會提供給這個工具的管理者 Ya-Hui.Fan；你的加班紀錄與薪資會用你自己設定的備份密碼加密保存，管理者也看不到。</p>
+    <div class="fld"><label for="gName">姓名</label><input id="gName" autocomplete="name" maxlength="40" required></div>
+    <div class="fld"><label for="gEmail">Email</label><input id="gEmail" type="email" autocomplete="email" inputmode="email" maxlength="120" required></div>
+    <p class="err" id="gErr"></p>
+    <div class="acts"><button class="pri" type="submit" id="gBtn">開始使用</button></div>
+    <details style="margin-top:14px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center">使用規則</summary>
+      <ol class="note" style="padding-left:1.3em">
+        <li>送出申請後，需由管理者 Ya-Hui.Fan 審核通過才能使用。</li>
+        <li>通過後要設定一組備份密碼，加班紀錄會加密備份，管理者看不到你的紀錄，也不會保存你的密碼。</li>
+        <li>忘記備份密碼沒有人能找回，只能聯絡管理者刪除舊備份後重設，舊的雲端備份會被清除。</li>
+        <li>換手機時請用同一個 email 申請，再輸入備份密碼還原紀錄。</li>
+      </ol></details>
+    <p class="credit">由 Ya-Hui.Fan 製作</p>
+  </form>
+  <form id="gPw" hidden novalidate style="width:100%;max-width:420px">
+    <h2 id="gpT">設定備份密碼</h2>
+    <p class="note" id="gpM" style="margin-bottom:20px"></p>
+    <div class="fld"><label for="gP1">備份密碼（至少 6 個字）</label><input id="gP1" type="password" maxlength="64"></div>
+    <div class="fld" id="gP2w"><label for="gP2">再輸入一次</label><input id="gP2" type="password" maxlength="64"></div>
+    <p class="err" id="gpE"></p>
+    <div class="acts"><button class="pri" type="submit" id="gpB">開啟加密備份</button></div>
+    <details id="gpF" style="margin-top:14px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center">忘記備份密碼？</summary>
+      <p class="note">沒有人解得開你的備份，包含管理者。請聯絡管理者 Ya-Hui.Fan 刪除你的舊備份，就能重新設定密碼；舊的雲端備份會一併刪除，這台裝置上的紀錄不受影響。</p></details>
+    <p class="credit">由 Ya-Hui.Fan 製作</p>
+  </form>
+  <div id="gWait" hidden style="width:100%;max-width:420px">
+    <h2 id="gwT">等待管理者審核</h2>
+    <p class="note" id="gwM" style="margin-bottom:20px"></p>
+    <div class="acts"><button class="pri" type="button" id="gwR">重新確認狀態</button><button type="button" id="gwX">換一個 email</button></div>
+    <p class="credit">由 Ya-Hui.Fan 製作</p>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"><span id="toastT"></span><button type="button" id="toastU">復原</button></div>
+
+<script>
+{
+const TYPES={w:{n:'平日',d:'週一至週五',c:'tg-w'},r:{n:'休息日',d:'通常是週六',c:'tg-r'},h:{n:'國定假日',d:'含特休日出勤',c:'tg-h'},x:{n:'例假日',d:'通常是週日',c:'tg-h'}};
+const TIERS=[{k:'a',n:'×1.34',col:'var(--blue)'},{k:'b',n:'×1.67',col:'var(--amb)'},{k:'c',n:'×2.67',col:'var(--red)'},{k:'d',n:'假日加發日薪',col:'var(--grn)'}];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parseD=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const money=n=>Math.round(n).toLocaleString('zh-TW');
+const hfmt=n=>(Math.round(n*100)/100).toString();
+const WD='日一二三四五六';
+const LS='ot-calc-v1';
+
+let settings={mode:'m',amt:0,cap:46,round:'r'};
+let entries=[];
+let tomb=[]; // ids of deleted entries, so a restore or another device does not bring them back
+let sample=false;
+let editId=null;
+let fType='w';
+let typeTouched=false;
+const now=new Date();
+let view={y:now.getFullYear(),m:now.getMonth()};
+let db=null,uid=null,col=null;
+let undoBuf=null,toastTimer=null;
+
+function makeSamples(){
+  const y=view.y,m=view.m,out=[];
+  const pick=[[3,'w','18:00','20:30',0,'月結報表'],[5,'w','18:30','21:00',30,''],[7,'r','09:00','17:00',60,'系統上線'],[11,'w','18:00','19:30',0,''],[14,'w','18:00','22:00',30,'客戶簡報準備'],[18,'r','10:00','14:00',0,'']];
+  for(const[d,t,s,e,b,n] of pick){const dt=new Date(y,m,d);if(dt>now)continue;out.push({id:'s'+d,date:ymd(dt),type:t,start:s,end:e,brk:b,note:n,comp:false})}
+  return out;
+}
+function hoursOf(e){
+  const[sh,sm]=e.start.split(':').map(Number),[eh,em]=e.end.split(':').map(Number);
+  let mins=(eh*60+em)-(sh*60+sm);if(mins<=0)mins+=1440;
+  return Math.max(0,(mins-(+e.brk||0))/60);
+}
+function hourly(){return settings.mode==='m'?(+settings.amt||0)/240:(+settings.amt||0)}
+function calc(e){
+  const h=hoursOf(e),r=hourly(),t={a:0,b:0,c:0,d:0};
+  if(!e.comp){
+    if(e.type==='w'){t.a=Math.min(h,2)*r*4/3;t.b=Math.max(h-2,0)*r*5/3}
+    else if(e.type==='r'){t.a=Math.min(h,2)*r*4/3;t.b=Math.min(Math.max(h-2,0),6)*r*5/3;t.c=Math.max(h-8,0)*r*8/3}
+    else{t.d=h>0?(settings.mode==='m'?8*r:Math.min(h,8)*r):0;t.a=Math.min(Math.max(h-8,0),2)*r*4/3;t.b=Math.max(h-10,0)*r*5/3}
+  }
+  const raw=t.a+t.b+t.c+t.d;
+  const pay=settings.round==='c'?Math.ceil(raw-1e-9):Math.round(raw);
+  const capH=e.type==='w'||e.type==='r'?h:Math.max(h-8,0);
+  return{h,t,pay,capH};
+}
+function monthEntries(){
+  const p=view.y+'-'+pad(view.m+1);
+  return entries.filter(e=>e.date.startsWith(p)).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(a.start<b.start?1:-1));
+}
+
+function renderTypes(){
+  $('types').innerHTML=Object.entries(TYPES).map(([k,v])=>`<button type="button" data-t="${k}" aria-pressed="${k===fType}">${v.n}<small>${v.d}</small></button>`).join('');
+}
+function formEntry(){return{date:$('fDate').value,start:$('fStart').value,end:$('fEnd').value,brk:Math.max(0,+$('fBreak').value||0),type:fType,note:$('fNote').value.trim(),comp:$('fComp').checked}}
+function renderPrev(){
+  const e=formEntry();
+  if(!e.date||!e.start||!e.end){$('prev').textContent='';return}
+  const c=calc(e);
+  let warn='';
+  if(e.type==='w'&&c.h>4)warn='　平日加班超過 4 小時，連同正常工時已超過 12 小時上限';
+  if(e.type!=='w'&&c.h>12)warn='　單日工時超過 12 小時上限';
+  $('prev').innerHTML=`共 <b>${hfmt(c.h)}</b> 小時　預估加班費 <b>${e.comp?'NT$ 0（補休）':hourly()?'NT$ '+money(c.pay):'尚未填寫薪資'}</b>${warn?`<br><span style="color:var(--red)">${warn}</span>`:''}`;
+}
+function render(){
+  $('mLab').textContent=view.y+' 年 '+(view.m+1)+' 月';
+  $('stamp').textContent=(view.m+1)+' 月';
+  const list=monthEntries();
+  let pay=0,hrs=0,comp=0,cap=0;const tt={a:0,b:0,c:0,d:0},daySet=new Set(),perDay={};
+  for(const e of list){const c=calc(e);pay+=c.pay;daySet.add(e.date);
+    if(e.comp)comp+=c.h;else hrs+=c.h;cap+=c.capH;
+    for(const k in tt)tt[k]+=c.t[k];
+    const d=+e.date.slice(8);perDay[d]=perDay[d]||{h:0,t:e.type};perDay[d].h+=c.h;if(e.type!=='w')perDay[d].t=e.type}
+  $('tPay').textContent=money(pay);
+  $('kH').textContent=hfmt(hrs);$('kN').textContent=daySet.size;$('kC').textContent=hfmt(comp);
+  $('kR').textContent=hourly()?money(hourly()):'—';
+  const tsum=tt.a+tt.b+tt.c+tt.d;
+  $('bar').innerHTML=tsum?TIERS.map(x=>`<i style="width:${tt[x.k]/tsum*100}%;background:${x.col}" title="${x.n}"></i>`).join(''):'';
+  $('leg').innerHTML=TIERS.filter(x=>tt[x.k]>0).map(x=>`<span><i style="background:${x.col}"></i>${x.n} NT$ ${money(tt[x.k])}</span>`).join('')||'<span class="note">本月還沒有加班費</span>';
+  const max=+settings.cap||46;
+  $('capH').textContent=hfmt(cap);$('capMax').textContent=max;
+  $('meterI').style.width=Math.min(100,cap/max*100)+'%';
+  $('meter').classList.toggle('over',cap>max);
+  const nd=new Date(view.y,view.m+1,0).getDate(),mx=Math.max(4,...Object.values(perDay).map(v=>v.h));
+  let dh='';for(let d=1;d<=nd;d++){const v=perDay[d];dh+=v?`<i class="${v.t==='w'?'':v.t==='r'?'w':'h'}" style="height:${v.h/mx*100}%"></i>`:'<i class="z"></i>'}
+  $('days').innerHTML=dh;
+  $('sampleBn').hidden=!sample;$('noPay').hidden=!!hourly();$('stamp').hidden=!hourly();
+  $('list').innerHTML=list.length?list.map(e=>{const c=calc(e),d=parseD(e.date),ty=TYPES[e.type]||TYPES.w;
+    return `<tr><td class="t">${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）</td><td class="t">${esc(e.start)}–${esc(e.end)}${+e.brk?`<span class="note"> 休 ${+e.brk} 分</span>`:''}</td><td><span class="tag ${e.comp?'tg-c':ty.c}">${e.comp?'補休':ty.n}</span></td><td class="n t">${hfmt(c.h)} h</td><td class="n pay">${e.comp?'—':'NT$ '+money(c.pay)}</td><td class="nt">${esc(e.note)}</td><td><div class="rowacts"><button type="button" data-ed="${esc(e.id)}">編輯</button><button type="button" data-del="${esc(e.id)}">刪除</button></div></td></tr>`}).join(''):'<tr><td colspan="7" class="empty">這個月還沒有加班紀錄，在上方填好時間後按「記錄這筆加班」</td></tr>';
+  $('sAmtL').textContent=settings.mode==='m'?'月薪（NT$）':'時薪（NT$）';
+  $('rateNote').textContent=!hourly()?(settings.mode==='m'?'請填寫月薪（含全勤、職務加給等每月固定領的薪資），系統會自動換算時薪 = 月薪 ÷ 240。':'請填寫時薪。'):settings.mode==='m'?`時薪基準 = ${money(+settings.amt||0)} ÷ 240 = NT$ ${(hourly()).toFixed(2)}。月薪應包含經常性給與（如全勤、職務加給）。`:`時薪 NT$ ${money(+settings.amt||0)}，國定假日出勤加發「工時 × 時薪」。`;
+  renderPrev();
+}
+
+function autoType(){if(typeTouched||editId)return;const v=$('fDate').value;if(!v)return;const g=parseD(v).getDay();fType=g===6?'r':g===0?'x':'w';renderTypes()}
+// remember the last times used so the next entry starts from them (default: early-shift overtime)
+function lastTimes(){try{const v=JSON.parse(localStorage.getItem('ot-calc-last')||'null');if(Array.isArray(v)&&/^\d\d:\d\d$/.test(v[0])&&/^\d\d:\d\d$/.test(v[1]))return [v[0],v[1],+v[2]||0]}catch(e){}return ['15:40','18:40',0]}
+function keepTimes(a,b,c){try{localStorage.setItem('ot-calc-last',JSON.stringify([a,b,+c||0]))}catch(e){}}
+$('presets').addEventListener('click',ev=>{const b=ev.target.closest('[data-p]');if(!b)return;const[a,c,br]=b.dataset.p.split('-');
+  $('fStart').value=a;$('fBreak').value=+br||0;
+  if(c)$('fEnd').value=c;
+  else{const cur=$('fEnd').value;if(!cur||cur<=a||cur>'23:59')$('fEnd').value='20:00';$('fEnd').focus();toast('請填寫實際下班時間',null)} // 直加: end depends on when the work is done
+  renderPrev()});
+function resetForm(){editId=null;typeTouched=false;$('f').reset();$('fDate').value=ymd(new Date());const lt=lastTimes();$('fStart').value=lt[0];$('fEnd').value=lt[1];$('fBreak').value=lt[2];$('fTitle').textContent='新增加班';$('fSave').textContent='記錄這筆加班';$('fCancel').hidden=true;autoType();renderTypes();renderPrev()}
+
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({settings,entries,tomb}))}catch(e){}try{scheduleBackup()}catch(e){}}
+let persistEntry=function(e){saveLocal();if(col)col.doc(e.id).set(e).catch(()=>setSync('雲端同步失敗，已存在本機'))}
+let removeEntry=function(id){saveLocal();if(col)col.doc(id).delete().catch(()=>setSync('雲端同步失敗'))}
+let setT=null;
+function persistSettings(){saveLocal();clearTimeout(setT);setT=setTimeout(()=>{if(col)col.doc('settings').set({kind:'settings',...settings}).catch(()=>{})},600)}
+function setSync(t){$('sync').textContent=t}
+function dropSamples(){if(sample){entries=[];sample=false}}
+
+function toast(msg,undo){$('toastT').textContent=msg;undoBuf=undo;$('toastU').hidden=!undo;$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),5000)}
+
+$('f').addEventListener('submit',ev=>{ev.preventDefault();const e=formEntry();if(!e.date)return;
+  dropSamples();
+  if(editId){const i=entries.findIndex(x=>x.id===editId);e.id=editId;if(i>=0)entries[i]=e;else entries.push(e)}
+  else{e.id='e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);entries.push(e)}
+  e.u=Date.now();tomb=tomb.filter(x=>x!==e.id);keepTimes(e.start,e.end,e.brk);
+  persistEntry(e);
+  const d=parseD(e.date);view={y:d.getFullYear(),m:d.getMonth()};
+  toast(editId?'已更新':'已記錄 NT$ '+money(calc(e).pay),null);
+  resetForm();render()});
+$('fCancel').onclick=resetForm;
+$('types').addEventListener('click',ev=>{const b=ev.target.closest('[data-t]');if(!b)return;fType=b.dataset.t;typeTouched=true;renderTypes();renderPrev()});
+for(const id of['fStart','fEnd','fBreak','fComp','fNote'])$(id).addEventListener('input',renderPrev);
+$('fDate').addEventListener('input',()=>{autoType();renderPrev()});
+$('list').addEventListener('click',ev=>{
+  const ed=ev.target.closest('[data-ed]'),dl=ev.target.closest('[data-del]');
+  if(ed){const e=entries.find(x=>x.id===ed.dataset.ed);if(!e)return;editId=e.id;fType=e.type;
+    $('fDate').value=e.date;$('fStart').value=e.start;$('fEnd').value=e.end;$('fBreak').value=e.brk;$('fNote').value=e.note||'';$('fComp').checked=!!e.comp;
+    $('fTitle').textContent='編輯加班';$('fSave').textContent='儲存修改';$('fCancel').hidden=false;renderTypes();renderPrev();$('f').scrollIntoView({behavior:'smooth',block:'start'})}
+  if(dl){const e=entries.find(x=>x.id===dl.dataset.del);if(!e)return;entries=entries.filter(x=>x!==e);if(!sample&&!tomb.includes(e.id))tomb.push(e.id);
+    if(!sample)removeEntry(e.id);render();
+    toast('已刪除 '+e.date.slice(5).replace('-','/')+' 的紀錄',()=>{tomb=tomb.filter(x=>x!==e.id);e.u=Date.now();entries.push(e);if(!sample)persistEntry(e);render()})}
+});
+$('toastU').onclick=()=>{if(undoBuf)undoBuf();undoBuf=null;$('toast').classList.remove('on')};
+$('mPrev').onclick=()=>{view.m--;if(view.m<0){view.m=11;view.y--}render()};
+$('mNext').onclick=()=>{view.m++;if(view.m>11){view.m=0;view.y++}render()};
+$('sMode').onchange=e=>{settings.mode=e.target.value;settings.amt=0;$('sAmt').value='';$('sAmt').focus();persistSettings();render()};
+$('goPay').onclick=()=>{$('sAmt').scrollIntoView({behavior:'smooth',block:'center'});$('sAmt').focus({preventScroll:true})};
+$('sAmt').oninput=e=>{settings.amt=Math.max(0,+e.target.value||0);persistSettings();render()};
+$('sCap').onchange=e=>{settings.cap=+e.target.value;persistSettings();render()};
+$('sRound').onchange=e=>{settings.round=e.target.value;persistSettings();render()};
+$('copy').onclick=async()=>{
+  const rows=[['日期','開始','結束','休息分鐘','日別','補休','時數','加班費','備註']];
+  for(const e of monthEntries().slice().reverse()){const c=calc(e);rows.push([e.date,e.start,e.end,e.brk,TYPES[e.type].n,e.comp?'是':'否',hfmt(c.h),e.comp?0:c.pay,e.note||''])}
+  const csv=rows.map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(',')).join('\n');
+  try{await navigator.clipboard.writeText(csv);toast('已複製 '+(rows.length-1)+' 筆，可貼到 Excel 或試算表',null)}catch(e){toast('無法存取剪貼簿',null)}
+};
+// Excel download (not inside Claude's viewer, which blocks downloads)
+const CAN_DL=!/claude/i.test(location.hostname);
+if(CAN_DL){$('dlMonth').hidden=false;$('dlAll').hidden=false;$('copy').hidden=true}
+const XLSX_SRC='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+function loadXLSX(){return window.XLSX?Promise.resolve():new Promise((res,rej)=>{const el=document.createElement('script');el.src=XLSX_SRC;el.onload=()=>window.XLSX?res():rej();el.onerror=rej;document.head.appendChild(el)})}
+function sheetRows(list){
+  const head=['日期','星期','開始','結束','休息（分鐘）','日別','補休','時數','加班費（NT$）','備註'];
+  const rows=list.map(e=>{const c=calc(e),d=parseD(e.date);return [e.date,WD[d.getDay()],e.start,e.end,+e.brk||0,TYPES[e.type].n,e.comp?'是':'',Math.round(c.h*100)/100,e.comp?0:c.pay,e.note||'']});
+  const th=rows.reduce((a,r)=>a+r[7],0),tp=rows.reduce((a,r)=>a+r[8],0);
+  return [head,...rows,[],['合計','','','','','','',Math.round(th*100)/100,tp,'']];
+}
+function monthSummary(list){
+  const m=new Map();for(const e of list){const k=e.date.slice(0,7),c=calc(e);const o=m.get(k)||{n:0,h:0,c:0,p:0};o.n++;if(e.comp)o.c+=c.h;else o.h+=c.h;o.p+=c.pay;m.set(k,o)}
+  const rows=[...m.entries()].sort((a,b)=>a[0]<b[0]?-1:1).map(([k,o])=>[k,o.n,Math.round(o.h*100)/100,Math.round(o.c*100)/100,o.p]);
+  return [['月份','筆數','加班時數','補休時數','加班費（NT$）'],...rows];
+}
+function dlBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+async function downloadExcel(all){
+  const list=(all?entries.slice():monthEntries()).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.start<b.start?-1:1));
+  if(!list.length){toast(all?'還沒有任何加班紀錄':'這個月還沒有加班紀錄',null);return}
+  const tag=all?'all_'+ymd(new Date()):view.y+'-'+pad(view.m+1);
+  const info=[['時薪基準（NT$）',hourly()?Math.round(hourly()*100)/100:'未填寫'],['計薪方式',settings.mode==='m'?'月薪 '+(+settings.amt||0)+' ÷ 240':'時薪'],['匯出時間',ymd(new Date())+' '+hhmm2()]];
+  try{
+    await loadXLSX();const X=window.XLSX,wb=X.utils.book_new();
+    const ws=X.utils.aoa_to_sheet(sheetRows(list));ws['!cols']=[12,6,8,8,12,10,6,8,13,24].map(w=>({wch:w}));X.utils.book_append_sheet(wb,ws,'加班紀錄');
+    if(all){const sm=X.utils.aoa_to_sheet(monthSummary(list));sm['!cols']=[10,8,10,10,14].map(w=>({wch:w}));X.utils.book_append_sheet(wb,sm,'每月彙總')}
+    const inf=X.utils.aoa_to_sheet(info);inf['!cols']=[{wch:16},{wch:22}];X.utils.book_append_sheet(wb,inf,'說明');
+    X.writeFile(wb,'overtime_'+tag+'.xlsx');toast('已下載 '+list.length+' 筆',null);
+  }catch(e){ // library unreachable: CSV with BOM still opens in Excel with Chinese intact
+    const csv=sheetRows(list).map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(',')).join('\r\n');
+    dlBlob(new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'}),'overtime_'+tag+'.csv');toast('已下載 '+list.length+' 筆（CSV，可用 Excel 開啟）',null);
+  }
+}
+function hhmm2(){const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
+$('dlMonth').onclick=()=>downloadExcel(false);
+$('dlAll').onclick=()=>downloadExcel(true);
+$('bkCopy').onclick=async()=>{const t=JSON.stringify({app:'ot-calc',v:1,settings,entries:sample?[]:entries});try{await navigator.clipboard.writeText(t);toast('已複製備份（'+(sample?0:entries.length)+' 筆）',null)}catch(e){$('bkTxt').value=t;$('bkTxt').select();toast('請手動複製下方文字',null)}};
+$('bkLoad').onclick=()=>{try{const o=JSON.parse($('bkTxt').value);if(!o||!Array.isArray(o.entries))throw 0;
+  const ok=o.entries.filter(e=>e&&typeof e.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(e.date)&&/^\d\d:\d\d$/.test(e.start)&&/^\d\d:\d\d$/.test(e.end)&&TYPES[e.type]).map(e=>({id:String(e.id||('e'+Math.random().toString(36).slice(2))).replace(/[^\w.~:@+-]/g,'').slice(0,60)||('e'+Date.now()),date:e.date,start:e.start,end:e.end,brk:Math.max(0,+e.brk||0),type:e.type,note:String(e.note||'').slice(0,80),comp:!!e.comp}));
+  dropSamples();const have=new Map(entries.map(e=>[e.id,e]));for(const e of ok){have.set(e.id,e);persistEntry(e)}entries=[...have.values()];
+  if(o.settings){const st=o.settings;settings={mode:st.mode==='h'?'h':'m',amt:Math.max(0,+st.amt||0),cap:+st.cap===54?54:46,round:st.round==='c'?'c':'r'};syncSettingsUI();persistSettings()}
+  $('bkTxt').value='';render();toast('已還原 '+ok.length+' 筆',null)}catch(e){toast('備份文字格式不正確',null)}};
+function syncSettingsUI(){$('sMode').value=settings.mode;$('sAmt').value=settings.amt||'';$('sCap').value=String(settings.cap);$('sRound').value=settings.round}
+
+// boot from local storage
+try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s){if(s.settings)settings={...settings,...s.settings};if(Array.isArray(s.entries))entries=s.entries.filter(e=>e&&!/^s\d+$/.test(e.id));if(Array.isArray(s.tomb))tomb=s.tomb.filter(x=>typeof x==='string')}}catch(e){}
+
+syncSettingsUI();resetForm();render();
+
+// sign-in gate: only on the hosted site (not when opened as a file or inside Claude)
+// SCRIPT_URL: Google Apps Script web app that keeps the member list and approvals. Empty = sign-in only, no approval.
+const SCRIPT_URL='https://script.google.com/macros/s/AKfycbwfofA8lBtFSROPDUYvpsez2s9Wzmz-h13N4g8lBvqkssU0MMWbZftzFgYf6oNYGLpU/exec';
+const GATE=/^https?:$/.test(location.protocol)&&!/claude/i.test(location.hostname);
+const IDK='ot-calc-user';
+function getId(){try{return JSON.parse(localStorage.getItem(IDK)||'null')}catch(e){return null}}
+function setId(v){try{v?localStorage.setItem(IDK,JSON.stringify(v)):localStorage.removeItem(IDK)}catch(e){}}
+function showWho(){const v=getId();$('who').hidden=!(GATE&&v&&(!SCRIPT_URL||v.ok));if(v)$('whoT').textContent=v.name+'（'+v.email+'）'}
+function devName(){const u=navigator.userAgent;return /iPhone|iPad/.test(u)?'iOS':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows':/Mac/.test(u)?'Mac':'其他'}
+function sendNetlify(v){
+  return fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({'form-name':'usage-signup',name:v.name,email:v.email,device:devName()}).toString()})
+    .then(r=>{if(!r.ok)throw 0;v.sent=true;setId(v)}).catch(()=>{});
+}
+let jpN=0;
+function jsonp(url){return new Promise((res,rej)=>{const n='__otcb'+(++jpN)+Date.now();const el=document.createElement('script');
+  const end=()=>{clearTimeout(t);delete window[n];el.remove()};const t=setTimeout(()=>{end();rej(new Error('timeout'))},20000);
+  window[n]=d=>{end();res(d)};el.onerror=()=>{end();rej(new Error('load'))};el.src=url+'&callback='+n;document.head.appendChild(el)})}
+function ask(v,register){
+  const q=new URLSearchParams({email:v.email});if(register){q.set('action','register');q.set('name',v.name);q.set('device',devName())}
+  const url=SCRIPT_URL+'?'+q.toString();
+  // JSONP first (works even where the browser blocks cross-site fetch), plain fetch as a fallback
+  return jsonp(url).catch(()=>{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),15000);
+    return fetch(url,{signal:ctl.signal}).then(r=>r.json()).finally(()=>clearTimeout(t))});
+}
+function gview(mode,msg){
+  $('gate').hidden=mode==='app';$('gf').hidden=mode!=='form';$('gPw').hidden=mode!=='set'&&mode!=='restore';
+  if(mode==='set'||mode==='restore')pwView(mode);$('gWait').hidden=mode!=='wait'&&mode!=='no'&&mode!=='err';
+  if(mode==='wait'){$('gwT').textContent='等待管理者審核';$('gwM').textContent=msg||'已送出申請，管理者 Ya-Hui.Fan 通過後就能使用。通過後回到這個網址按「重新確認狀態」。'}
+  if(mode==='no'){$('gwT').textContent='申請未通過';$('gwM').textContent='如有疑問請直接聯絡管理者 Ya-Hui.Fan。'}
+  if(mode==='err'){$('gwT').textContent='暫時無法確認';$('gwM').textContent=msg||'連線有問題，請確認網路後再按「重新確認狀態」。'}
+  showWho();
+}
+function applyStatus(v,st){
+  if(st==='通過'){v.ok=true;setId(v);afterApproved(v);return}
+  v.ok=false;setId(v);
+  if(st==='拒絕')gview('no');else if(st==='none'){setId(null);gview('form')}else gview('wait');
+}
+function check(v){
+  $('gwR').disabled=true;
+  ask(v,false).then(r=>applyStatus(v,r.status)).catch(()=>{if(v.ok){gview('app');if(hasKey(v))pullMerge()}else gview('err')}).finally(()=>{$('gwR').disabled=false});
+}
+if(GATE){
+  const v=getId();
+  if(!SCRIPT_URL){if(!v)gview('form');else{if(!v.sent)sendNetlify(v);gview('app')}}
+  else if(!v)gview('form');
+  else if(v.ok&&hasKey(v)){gview('app');setSync('已開啟加密備份');check(v)}   // approved before: open now, recheck quietly
+  else if(v.ok){gview('wait','正在確認…');check(v)}
+  else{gview('wait','正在確認審核狀態…');check(v)}
+}
+$('gf').addEventListener('submit',ev=>{ev.preventDefault();
+  const name=$('gName').value.trim(),email=$('gEmail').value.trim().toLowerCase();
+  if(!name){$('gErr').textContent='請填寫姓名';$('gName').focus();return}
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){$('gErr').textContent='請填寫正確的 email';$('gEmail').focus();return}
+  const v={name,email,sent:false,ok:false,at:Date.now()};
+  $('gBtn').disabled=true;$('gBtn').textContent='送出中…';$('gErr').textContent='';
+  const done=()=>{$('gBtn').disabled=false;$('gBtn').textContent=SCRIPT_URL?'送出申請':'開始使用'};
+  if(!SCRIPT_URL){setId(v);sendNetlify(v).finally(()=>{done();gview('app')});return}
+  ask(v,true).then(r=>{if(r.status==='error'){$('gErr').textContent='資料格式不正確，請再確認';return}setId(v);applyStatus(v,r.status)})
+    .catch(()=>{$('gErr').textContent='送出失敗，請確認網路後再試一次'}).finally(done);
+});
+$('gwR').onclick=()=>{const v=getId();if(v)check(v);else gview('form')};
+$('gwX').onclick=()=>{setId(null);setKey(null);$('gName').value='';$('gEmail').value='';gview('form');$('gName').focus()};
+$('logout').onclick=()=>{setId(null);setKey(null);$('gName').value='';$('gEmail').value='';gview('form');$('gName').focus()};
+if(SCRIPT_URL){$('gBtn').textContent='送出申請';$('gIntro').textContent='第一次使用請先申請，管理者通過後即可使用。'}
+
+// ---- encrypted backup to the Google Sheet ----
+// The password never leaves this device. Two keys are derived from it: a token that proves ownership to the server,
+// and an AES key that encrypts the data. The sheet only ever holds ciphertext.
+const KEYK='ot-calc-key';
+function getKey(){try{return JSON.parse(localStorage.getItem(KEYK)||'null')}catch(e){return null}}
+function setKey(k){try{k?localStorage.setItem(KEYK,JSON.stringify(k)):localStorage.removeItem(KEYK)}catch(e){}}
+function hasKey(v){const k=getKey();return !!(k&&v&&k.email===v.email)}
+const te=new TextEncoder();
+function b64(u8){let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));return btoa(s)}
+function unb64(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+async function derive(email,pw){
+  const base=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveBits']);
+  const bits=salt=>crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:te.encode(salt+email),iterations:150000},base,256);
+  const [a,e]=await Promise.all([bits('ot-auth:'),bits('ot-enc:')]);
+  return {email,token:[...new Uint8Array(a)].map(x=>x.toString(16).padStart(2,'0')).join(''),key:b64(new Uint8Array(e)),rev:''};
+}
+async function aes(k,use){return crypto.subtle.importKey('raw',unb64(k.key),'AES-GCM',false,[use])}
+async function seal(k,obj){const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await aes(k,'encrypt'),te.encode(JSON.stringify(obj))));
+  const all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);return 'v1:'+b64(all)}
+async function open_(k,blob){const all=unb64(String(blob).slice(3));
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:all.subarray(0,12)},await aes(k,'decrypt'),all.subarray(12));
+  return JSON.parse(new TextDecoder().decode(pt))}
+function api(params){return jsonp(SCRIPT_URL+'?'+new URLSearchParams(params).toString())}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function cleanEntry(e){return e&&typeof e.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(e.date)&&/^\d\d:\d\d$/.test(e.start)&&/^\d\d:\d\d$/.test(e.end)&&TYPES[e.type]&&typeof e.id==='string'
+  ?{id:e.id.slice(0,60),date:e.date,start:e.start,end:e.end,brk:Math.max(0,+e.brk||0),type:e.type,note:String(e.note||'').slice(0,80),comp:!!e.comp,u:+e.u||0}:null}
+function merge(d){ // union by id, newest edit wins, deletions from either side stick
+  const t=new Set([...tomb,...(Array.isArray(d.tomb)?d.tomb.filter(x=>typeof x==='string'):[])]);
+  const m=new Map();for(const e of entries)m.set(e.id,e);
+  for(const raw of (Array.isArray(d.entries)?d.entries:[])){const e=cleanEntry(raw);if(!e)continue;const o=m.get(e.id);if(!o||(+e.u||0)>(+o.u||0))m.set(e.id,e)}
+  for(const id of t)m.delete(id);
+  const before=JSON.stringify(entries);entries=[...m.values()];tomb=[...t].slice(-2000);
+  if(d.settings&&!(+settings.amt)){const st=d.settings;settings={mode:st.mode==='h'?'h':'m',amt:Math.max(0,+st.amt||0),cap:+st.cap===54?54:46,round:st.round==='c'?'c':'r'};syncSettingsUI()}
+  sample=false;return before!==JSON.stringify(entries);
+}
+function hhmm(){const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
+let bkT=null,bkBusy=false,bkAgain=false;
+function scheduleBackup(){const v=getId(),k=getKey();if(!GATE||!SCRIPT_URL||!v||!v.ok||!hasKey(v))return;clearTimeout(bkT);bkT=setTimeout(runBackup,2500);setSync('備份中…')}
+async function runBackup(){
+  if(bkBusy){bkAgain=true;return}bkBusy=true;
+  try{
+    let k=getKey();if(!k)return;
+    // someone saved from another device since our last backup: merge theirs in first
+    const cur=await api({action:'rev',email:k.email,token:k.token});
+    if(cur.status==='denied'){setSync('備份密碼已失效，請按「切換使用者」重新登入');return}
+    if(cur.status==='ok'&&cur.rev&&cur.rev!==k.rev){const r=await api({action:'load',email:k.email,token:k.token});if(r.status==='ok'&&r.blob){merge(await open_(k,r.blob));try{localStorage.setItem(LS,JSON.stringify({settings,entries,tomb}))}catch(e){}render()}}
+    const rev=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    const blob=await seal(k,{v:1,settings,entries,tomb});
+    await fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'save',email:k.email,token:k.token,rev,blob})});
+    let ok=false;for(const w of[1200,2500,5000]){await sleep(w);const r=await api({action:'rev',email:k.email,token:k.token});if(r.rev===rev){ok=true;break}}
+    if(ok){k=getKey();if(k){k.rev=rev;setKey(k)}setSync('已加密備份 '+hhmm())}
+    else{setSync('備份未完成，稍後會自動重試');clearTimeout(bkT);bkT=setTimeout(runBackup,60000)}
+  }catch(e){setSync('備份未完成，稍後會自動重試');clearTimeout(bkT);bkT=setTimeout(runBackup,60000)}
+  finally{bkBusy=false;if(bkAgain){bkAgain=false;scheduleBackup()}}
+}
+async function pullMerge(){
+  const k=getKey();if(!k)return;
+  try{const r=await api({action:'load',email:k.email,token:k.token});
+    if(r.status==='denied'){setSync('備份密碼已失效，請按「切換使用者」重新登入');return}
+    if(r.status==='ok'&&r.blob){const changed=merge(await open_(k,r.blob));const k2=getKey();if(k2){k2.rev=r.rev;setKey(k2)}
+      try{localStorage.setItem(LS,JSON.stringify({settings,entries,tomb}))}catch(e){}render();if(changed)toast('已從雲端備份同步紀錄',null)}
+    else if(r.status==='none'){scheduleBackup()} // backup was removed by the admin: upload again
+    setSync('已開啟加密備份')}catch(e){}
+}
+let pwMode='set';
+function pwView(mode){pwMode=mode;$('gpE').textContent='';$('gP1').value='';$('gP2').value='';
+  $('gP2w').hidden=mode!=='set';$('gpF').hidden=mode!=='restore';
+  $('gP1').autocomplete=mode==='set'?'new-password':'current-password';
+  if(mode==='set'){$('gpT').textContent='設定備份密碼';$('gpB').textContent='開啟加密備份';
+    $('gpM').textContent='你的加班紀錄會用這組密碼加密後備份，換手機或資料不見時，用 email 和這組密碼就能找回。密碼只有你知道，管理者看不到你的紀錄，也不會保存你的密碼。忘記密碼沒有人能幫你找回；只能聯絡管理者刪除舊備份後重新設定，舊的雲端備份會被清除。'}
+  else{$('gpT').textContent='輸入備份密碼';$('gpB').textContent='還原我的紀錄';
+    $('gpM').textContent='這個 email 已經有加密備份。輸入當初設定的備份密碼，就能把紀錄還原到這台裝置。'}
+}
+async function afterApproved(v){
+  if(hasKey(v)){gview('app');pullMerge();return}
+  gview('wait','正在確認備份…');
+  try{const r=await api({action:'has',email:v.email});gview(r.has?'restore':'set')}catch(e){gview('app')} // offline: let them in, ask next time
+}
+$('gPw').addEventListener('submit',async ev=>{ev.preventDefault();
+  const v=getId();if(!v){gview('form');return}
+  const p1=$('gP1').value,p2=$('gP2').value;
+  if(p1.length<6){$('gpE').textContent='密碼至少要 6 個字';$('gP1').focus();return}
+  if(pwMode==='set'&&p1!==p2){$('gpE').textContent='兩次輸入的密碼不一樣';$('gP2').focus();return}
+  if(!window.crypto||!crypto.subtle){$('gpE').textContent='這個瀏覽器不支援加密，請改用 Safari 或 Chrome 打開';return}
+  const btn=$('gpB'),label=btn.textContent;btn.disabled=true;btn.textContent='處理中…';$('gpE').textContent='';
+  try{
+    const k=await derive(v.email,p1);
+    if(pwMode==='restore'){
+      const r=await api({action:'load',email:k.email,token:k.token});
+      if(r.status!=='ok'||!r.blob){$('gpE').textContent=r.status==='none'?'找不到備份，請重新整理後再試':'備份密碼不正確';return}
+      let d;try{d=await open_(k,r.blob)}catch(e){$('gpE').textContent='備份密碼不正確';return}
+      k.rev=r.rev;setKey(k);merge(d);try{localStorage.setItem(LS,JSON.stringify({settings,entries,tomb}))}catch(e){}
+      gview('app');render();setSync('已開啟加密備份');toast('已還原 '+entries.length+' 筆紀錄',null);
+    }else{
+      setKey(k);gview('app');render();toast('已開啟加密備份',null);runBackup();
+    }
+  }catch(e){$('gpE').textContent='連線失敗，請確認網路後再試一次'}
+  finally{btn.disabled=false;btn.textContent=label}
+});
+
+// cloud sync (per-person private). People who can only view the link cannot write, so they stay on this device.
+const LOCAL_MSG='資料存在這台裝置的瀏覽器（請勿清除瀏覽資料）';
+let localOnly=false,unsub=null;
+function goLocal(){if(localOnly)return;localOnly=true;col=null;if(unsub){try{unsub()}catch(e){}}saveLocal();setSync(LOCAL_MSG);render()}
+function cloudFail(err){if(err&&err.code==='invalid_argument')goLocal();else setSync('雲端同步失敗，已存在本機')}
+persistEntry=function(e){saveLocal();if(col)col.doc(e.id).set(e).catch(cloudFail)};
+removeEntry=function(id){saveLocal();if(col)col.doc(id).delete().catch(cloudFail)};
+(async()=>{
+  try{
+    if(!GATE)setSync(LOCAL_MSG);
+    const c=window.claude;if(!c||!c.use)return;
+    const[d,u]=await Promise.all([c.use('db'),c.use('user')]);
+    if(!d||!u)return;
+    let can=null;try{can=u.can?await u.can('data.write'):null}catch(e){}
+    if(can===false)return;
+    const id=await u.id();if(!id)return;
+    db=d;uid=id;const cref=db.collection('data/users/'+uid);
+    setSync('連線中…');
+    const timer=setTimeout(()=>{if(!localOnly)setSync('雲端讀取逾時，暫用本機資料')},10000);
+    let first=true;
+    unsub=cref.onSnapshot(snap=>{
+      if(localOnly)return;
+      if(snap.metadata&&snap.metadata.fromCache)return;
+      clearTimeout(timer);
+      const cloud=[];let cs=null;
+      for(const ds of snap.docs){const v=ds.data();if(ds.id==='settings')cs=v;else if(v&&v.date)cloud.push({...v,id:ds.id})}
+      if(first){first=false;
+        // first connection on this device: check we may write before trusting an empty cloud
+        if(!cloud.length&&!cs){
+          const probe=sample?null:entries[0];
+          const w=probe?cref.doc(probe.id).set(probe):cref.doc('settings').set({kind:'settings',...settings});
+          w.then(()=>{col=cref;if(!sample){for(const e of entries)cref.doc(e.id).set(e).catch(()=>{});cref.doc('settings').set({kind:'settings',...settings}).catch(()=>{})}setSync('已雲端同步，換裝置也看得到')}).catch(cloudFail);
+          return;
+        }
+        col=cref;
+        if(!sample){const have=new Set(cloud.map(x=>x.id));for(const e of entries)if(!have.has(e.id)){cref.doc(e.id).set(e).catch(()=>{});cloud.push(e)}}
+      }
+      if(!col)return;
+      if(cs){const{kind,...rest}=cs;settings={...settings,...rest};if(document.activeElement!==$('sAmt'))syncSettingsUI()}
+      if(cloud.length){entries=cloud;sample=false}else if(!sample)entries=[];
+      saveLocal();setSync('已雲端同步，換裝置也看得到');render();
+    },err=>{clearTimeout(timer);cloudFail(err);if(!localOnly)setSync('雲端同步失敗，暫用本機資料')});
+  }catch(e){}
+})();
+}
+</script>
+</body>
+</html>
