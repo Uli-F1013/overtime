@@ -628,8 +628,23 @@ function merge(d){ // union by id, newest edit wins, deletions from either side 
   sample=false;return before!==JSON.stringify(entries);
 }
 function hhmm(){const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
-let bkT=null,bkBusy=false,bkAgain=false;
-function scheduleBackup(){const v=getId(),k=getKey();if(!GATE||!SCRIPT_URL||!v||!v.ok||!hasKey(v))return;clearTimeout(bkT);bkT=setTimeout(runBackup,2500);setSync('備份中…')}
+let bkT=null,bkBusy=false,bkAgain=false,bkPend=null,bkChg=0;
+const DIRTY='ot-calc-dirty';
+function isDirty(){try{return localStorage.getItem(DIRTY)==='1'}catch(e){return false}}
+function setDirty(on){try{on?localStorage.setItem(DIRTY,'1'):localStorage.removeItem(DIRTY)}catch(e){}}
+function bkReady(){const v=getId();return !!(GATE&&SCRIPT_URL&&v&&v.ok&&hasKey(v)&&getKey())}
+// seal the current data right away, so it can be sent at once if the page is closed
+async function prepBackup(){const k=getKey();if(!k)return;const c=++bkChg;
+  try{const rev=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    const blob=await seal(k,{v:1,settings,entries,tomb});
+    if(c===bkChg)bkPend={rev,body:JSON.stringify({action:'save',email:k.email,token:k.token,rev,blob})}}catch(e){}}
+function scheduleBackup(fromEdit){if(!bkReady())return;if(fromEdit!==false)setDirty(true);clearTimeout(bkT);bkT=setTimeout(runBackup,600);prepBackup();setSync('備份中…')}
+// page is being closed or hidden: hand the sealed data to the browser, which finishes sending it after the page is gone
+function flushBackup(){if(!isDirty()||!bkPend||!bkReady())return;const body=bkPend.body;
+  try{if(navigator.sendBeacon&&body.length<60000&&navigator.sendBeacon(SCRIPT_URL,new Blob([body],{type:'text/plain;charset=utf-8'})))return}catch(e){}
+  try{fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',keepalive:body.length<60000,headers:{'Content-Type':'text/plain;charset=utf-8'},body})}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushBackup();else if(isDirty()&&bkReady()&&!bkBusy)scheduleBackup(false)});
+addEventListener('pagehide',flushBackup);
 async function runBackup(){
   if(bkBusy){bkAgain=true;return}bkBusy=true;
   try{
@@ -638,11 +653,13 @@ async function runBackup(){
     const cur=await api({action:'rev',email:k.email,token:k.token});
     if(cur.status==='denied'){setSync('備份密碼已失效，請按「切換使用者」重新登入');return}
     if(cur.status==='ok'&&cur.rev&&cur.rev!==k.rev){const r=await api({action:'load',email:k.email,token:k.token});if(r.status==='ok'&&r.blob){merge(await open_(k,r.blob));try{localStorage.setItem(LS,JSON.stringify({settings,entries,tomb}))}catch(e){}render()}}
+    const c0=bkChg;
     const rev=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
     const blob=await seal(k,{v:1,settings,entries,tomb});
-    await fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'save',email:k.email,token:k.token,rev,blob})});
-    let ok=false;for(const w of[1200,2500,5000]){await sleep(w);const r=await api({action:'rev',email:k.email,token:k.token});if(r.rev===rev){ok=true;break}}
-    if(ok){k=getKey();if(k){k.rev=rev;setKey(k)}setSync('已加密備份 '+hhmm())}
+    const body=JSON.stringify({action:'save',email:k.email,token:k.token,rev,blob});bkPend={rev,body};
+    await fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',keepalive:body.length<60000,headers:{'Content-Type':'text/plain;charset=utf-8'},body});
+    let ok=false;for(const w of[600,1200,2500,5000]){await sleep(w);const r=await api({action:'rev',email:k.email,token:k.token});if(r.rev===rev){ok=true;break}}
+    if(ok){k=getKey();if(k){k.rev=rev;setKey(k)}if(c0===bkChg&&!bkAgain)setDirty(false);setSync('已加密備份 '+hhmm())}
     else{setSync('備份未完成，稍後會自動重試');clearTimeout(bkT);bkT=setTimeout(runBackup,60000)}
   }catch(e){setSync('備份未完成，稍後會自動重試');clearTimeout(bkT);bkT=setTimeout(runBackup,60000)}
   finally{bkBusy=false;if(bkAgain){bkAgain=false;scheduleBackup()}}
@@ -653,8 +670,9 @@ async function pullMerge(){
     if(r.status==='denied'){setSync('備份密碼已失效，請按「切換使用者」重新登入');return}
     if(r.status==='ok'&&r.blob){const changed=merge(await open_(k,r.blob));const k2=getKey();if(k2){k2.rev=r.rev;setKey(k2)}
       try{localStorage.setItem(LS,JSON.stringify({settings,entries,tomb}))}catch(e){}render();if(changed)toast('已從雲端備份同步紀錄',null)}
-    else if(r.status==='none'){scheduleBackup()} // backup was removed by the admin: upload again
-    setSync('已開啟加密備份')}catch(e){}
+    setSync('已開啟加密備份');
+    if(r.status==='none'||isDirty())scheduleBackup(); // not uploaded last time (or backup removed): send it now
+  }catch(e){if(isDirty())scheduleBackup()}
 }
 let pwMode='set';
 function pwView(mode){pwMode=mode;$('gpE').textContent='';$('gP1').value='';$('gP2').value='';
