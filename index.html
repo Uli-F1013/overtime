@@ -151,7 +151,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
       <div><label for="fStart">加班開始</label><input type="time" id="fStart" value="15:40" required></div>
       <div><label for="fEnd">加班結束</label><input type="time" id="fEnd" value="18:40" required></div>
     </div>
-    <div class="presets" id="presets"><span class="note">快速帶入：</span><button type="button" data-p="15:40-18:40-0">早班 15:40–18:40</button><button type="button" data-p="17:00--0">直加 17:00 起</button></div>
+    <div class="presets" id="presets"><span class="note">快速帶入：</span><button type="button" data-k="w" data-p="15:40-18:40-0">早班 15:40–18:40</button><button type="button" data-k="w" data-p="17:00--0">直加 17:00 起</button><button type="button" data-k="d" data-p="07:10-15:30-40" hidden>早班 07:10–15:30</button><button type="button" data-k="d" data-p="08:00-17:00-80" hidden>正常班 08:00–17:00</button></div>
     <label>日別</label>
     <div class="types" id="types"></div>
     <div><label for="fNote">備註</label><input id="fNote" maxlength="80" placeholder="例如：月結報表"></div>
@@ -378,6 +378,7 @@ function monthEntries(){
 }
 
 function renderTypes(){
+  const day=fType!=='w';for(const b of document.querySelectorAll('#presets [data-k]'))b.hidden=(b.dataset.k==='d')!==day; // full-day shifts on rest days / holidays
   $('types').innerHTML=Object.entries(TYPES).filter(([k])=>k!=='x'||fType==='x').map(([k,v])=>`<button type="button" data-t="${k}" aria-pressed="${k===fType}">${v.n}<small>${v.d}</small></button>`).join('');
 }
 function formEntry(){return{date:$('fDate').value,start:$('fStart').value,end:$('fEnd').value,brk:Math.max(0,+$('fBreak').value||0),type:fType,note:$('fNote').value.trim(),comp:$('fComp').checked}}
@@ -389,7 +390,7 @@ function renderPrev(){
   let hint='';
   if(e.type==='w'&&c.h>4)warn='平日加班超過 4 小時，連同正常工時已超過 12 小時上限';
   else if(e.type==='w'&&c.h>3)warn='平日加班超過 3 小時，請確認時間是否正確';
-  if(e.type==='r'&&c.h<8&&!e.comp)hint='休息日正常是 8 小時，提早下班才會少於 8 小時';
+  if(e.type==='r'&&c.h<7.6&&!e.comp)hint='休息日正常上整天班（扣休息約 7.67 小時），提早下班才會比較短';
   if(e.type!=='w'&&c.h>12)warn='單日工時超過 12 小時上限';
   else if((e.type==='r'||e.type==='h')&&c.h>8)warn=TYPES[e.type].n+'加班超過 8 小時，請確認時間是否正確';
   $('prev').innerHTML=`共 <b>${hfmt(c.h)}</b> 小時　預估加班費 <b>${e.comp?'NT$ 0（補休）':hourly()?'NT$ '+money(c.pay):'尚未填寫薪資'}</b>${warn?`<br><span style="color:var(--red);font-weight:600">⚠ ${warn}</span>`:''}${hint?`<br><span style="color:#b45309">${hint}</span>`:''}`;
