@@ -390,7 +390,7 @@ function renderPrev(){
   let hint='';
   if(e.type==='w'&&c.h>4)warn='平日加班超過 4 小時，連同正常工時已超過 12 小時上限';
   else if(e.type==='w'&&c.h>3)warn='平日加班超過 3 小時，請確認時間是否正確';
-  if(e.type==='r'&&c.h<7.6&&!e.comp)hint='休息日正常上整天班（扣休息約 7.67 小時），提早下班才會比較短';
+  if(e.type==='r'&&c.h<7.6&&!e.comp)hint='休息日正常上整天班，提早下班才會比較短';
   if(e.type!=='w'&&c.h>12)warn='單日工時超過 12 小時上限';
   else if((e.type==='r'||e.type==='h')&&c.h>8)warn=TYPES[e.type].n+'加班超過 8 小時，請確認時間是否正確';
   $('prev').innerHTML=`共 <b>${hfmt(c.h)}</b> 小時　預估加班費 <b>${e.comp?'NT$ 0（補休）':hourly()?'NT$ '+money(c.pay):'尚未填寫薪資'}</b>${warn?`<br><span style="color:var(--red);font-weight:600">⚠ ${warn}</span>`:''}${hint?`<br><span style="color:#b45309">${hint}</span>`:''}`;
